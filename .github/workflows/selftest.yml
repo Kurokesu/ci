@@ -62,7 +62,7 @@ jobs:
       - name: Replay release cases
         run: bash tests/release-cases.sh
 
-  docs:
+  markdown:
     uses: ./.github/workflows/markdown-lint.yml
     with:
       config-ref: ${{ github.sha }}

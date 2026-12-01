@@ -89,7 +89,7 @@ jobs:
 
 markdownlint over every Markdown file in caller repo. One shared rule set in [`.markdownlint.jsonc`](.markdownlint.jsonc), editors can point at it too.
 
-Caller shim, `lint.yml` on `main`:
+Caller shim, `docs-style.yml` on `main`:
 
 ```yaml
 on:
@@ -101,7 +101,7 @@ on:
 permissions:
   contents: read
 jobs:
-  docs:
+  markdown:
     uses: Kurokesu/ci/.github/workflows/markdown-lint.yml@main
 ```
 
