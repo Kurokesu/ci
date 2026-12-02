@@ -1,0 +1,134 @@
+name: Kmod build Jetson
+
+# Builds a Jetson camera driver module and its device tree overlays against
+# NVIDIA kernel headers, one job per L4T release. latest is advisory and
+# reports new L4T 39 headers early.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    container: ubuntu:${{ matrix.ubuntu }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Build with compiler of Ubuntu release each L4T kernel was built on
+        include:
+          - { jetpack: 6.2.1, l4t: 36.4.4, ubuntu: "22.04" }
+          - { jetpack: 6.2.2, l4t: 36.5.0, ubuntu: "22.04" }
+          - { jetpack: 6.2.3, l4t: 36.5.2, ubuntu: "22.04" }
+          - { jetpack: "7.2", l4t: 39.2.0, ubuntu: "24.04" }
+          - { jetpack: 7.2.1, l4t: 39.2.1, ubuntu: "24.04" }
+          - { jetpack: 7.2.2, l4t: 39.2.2, ubuntu: "24.04" }
+          # Builds only headers newer than newest gated release
+          - { l4t: latest, gated: 39.2.2, ubuntu: "24.04", allow_failure: true }
+
+    name: "${{ matrix.jetpack && format('jetpack-{0} (l4t-{1})', matrix.jetpack, matrix.l4t) || 'latest' }}"
+    continue-on-error: ${{ matrix.allow_failure || false }}
+
+    defaults:
+      run:
+        shell: bash
+
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      NV_REPO: https://repo.download.nvidia.com/jetson
+
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential \
+            bc \
+            bison \
+            flex \
+            libssl-dev \
+            libelf-dev \
+            device-tree-compiler \
+            kmod \
+            curl \
+            wget \
+            ca-certificates
+
+      - name: Checkout driver source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install NVIDIA kernel headers
+        id: headers
+        env:
+          L4T: ${{ matrix.l4t }}
+          GATED: ${{ matrix.gated }}
+        run: |
+          set -euo pipefail
+
+          # Prints "package version filename" for kernel header packages in one dist
+          index() {
+            curl -fsSL "$NV_REPO/$1/dists/$2/main/binary-arm64/Packages.gz" | gunzip |
+              awk '/^Package: /{p=$2} /^Version: /{v=$2} /^Filename: /{f=$2}
+                /^$/{if (p ~ /^nvidia-l4t-kernel(-oot)?-headers$/) print p, v, f; p=""}
+                END{if (p ~ /^nvidia-l4t-kernel(-oot)?-headers$/) print p, v, f}'
+          }
+
+          if [ "$L4T" = latest ]; then
+            REPO=som
+            # Dists can exist before headers land in them
+            : >pkgs
+            for ((MINOR = 2; ; MINOR++)); do
+              curl -fsI "$NV_REPO/$REPO/dists/r39.$MINOR/Release" >/dev/null || break
+              index "$REPO" "r39.$MINOR" >>pkgs
+            done
+            L4T=$(grep -oP -- '-tegra-\K[0-9]+\.[0-9]+\.[0-9]+' pkgs | sort -V | tail -1)
+            echo "Newest L4T 39 headers: $L4T"
+            if [ "$(printf '%s\n' "$L4T" "$GATED" | sort -V | tail -1)" = "$GATED" ]; then
+              echo "Already gated, nothing to build."
+              echo "skip=true" >>"$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            # L4T 36 publishes per SoC, L4T 39 per SoM family
+            REPO=som
+            [ "${L4T%%.*}" -lt 39 ] && REPO=t234
+            index "$REPO" "r${L4T%.*}" >pkgs
+          fi
+
+          for PKG in nvidia-l4t-kernel-headers nvidia-l4t-kernel-oot-headers; do
+            FILE=$(awk -v p="$PKG" -v l="-tegra-$L4T-" '$1 == p && index($2, l) {print $3; exit}' pkgs)
+            [ -n "$FILE" ] || { echo "::error::No $PKG for L4T $L4T."; exit 1; }
+            echo "Fetch ${FILE##*/}"
+            curl -fsSL -o "/tmp/$PKG.deb" "$NV_REPO/$REPO/$FILE"
+          done
+          # Headers depend on kernel image
+          dpkg --unpack --force-depends /tmp/nvidia-l4t-kernel-headers.deb /tmp/nvidia-l4t-kernel-oot-headers.deb
+
+          MAJOR=${L4T%%.*}
+          printf '# R%s (release), REVISION: %s, GCID: 0, BOARD: generic, EABI: aarch64, DATE: CI\n' \
+            "$MAJOR" "${L4T#*.}" >/etc/nv_tegra_release
+          KVER=$(ls /lib/modules)
+          echo "kver=$KVER" >>"$GITHUB_OUTPUT"
+          echo "L4T $L4T, kernel $KVER"
+
+      - name: Build driver
+        if: steps.headers.outputs.skip != 'true'
+        run: make KDIR="/lib/modules/${{ steps.headers.outputs.kver }}/build"
+
+      - name: Check build products
+        if: steps.headers.outputs.skip != 'true'
+        env:
+          KVER: ${{ steps.headers.outputs.kver }}
+        run: |
+          set -euo pipefail
+          MODULE=$(grep -oP '^BUILT_MODULE_NAME="\K[^"]+' dkms.conf)
+          VERMAGIC=$(modinfo -F vermagic "build/$MODULE.ko" | cut -d' ' -f1)
+          [ "$VERMAGIC" = "$KVER" ] || { echo "::error::$MODULE.ko vermagic $VERMAGIC, want $KVER."; exit 1; }
+          DTS=$(find . -maxdepth 1 -name '*.dts' | wc -l)
+          DTBO=$(find build -maxdepth 1 -name '*.dtbo' | wc -l)
+          [ "$DTBO" -eq "$DTS" ] || { echo "::error::$DTBO overlays built from $DTS sources."; exit 1; }
+          echo "OK: $MODULE.ko for $KVER and $DTBO overlays."
