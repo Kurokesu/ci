@@ -10,6 +10,7 @@ Shared CI for Kurokesu repos: reusable GitHub Actions workflows, canonical relea
 | --- | --- | --- |
 | `kernel-code-style.yml` | clang-format plus kernel checkpatch, profile per `platform` input | driver repo `main` shim |
 | `kmod-build-rpi.yml` | cross-compile an RPi driver module and its overlay against `raspberrypi/linux` | driver repo `main` shim |
+| `kmod-build-jetson.yml` | build a Jetson driver module and its overlays against NVIDIA kernel header packages per L4T release | driver repo `main` shim |
 | `dkms-version-guard.yml` | fail a PR that changes packaged content without moving `PACKAGE_VERSION` | driver repo `main` shim |
 | `markdown-lint.yml` | markdownlint over every Markdown file against shared `.markdownlint.jsonc` | any repo `main` shim |
 | `dkms-build.yml` | DKMS source package plus arch:all `.deb` in a clean container, callers pass nothing repo-specific | packaging branch `ci.yml` shim |
@@ -59,6 +60,26 @@ permissions:
 jobs:
   kmod:
     uses: Kurokesu/ci/.github/workflows/kmod-build-rpi.yml@main
+```
+
+## Jetson kmod build
+
+Builds natively on arm64 against NVIDIA kernel header packages, one job per L4T release. Every supported release is a gate, `latest` runs `continue-on-error` as an early warning for new L4T 39 headers.
+
+Caller shim, `build.yml` on `main`:
+
+```yaml
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kmod:
+    uses: Kurokesu/ci/.github/workflows/kmod-build-jetson.yml@main
 ```
 
 ## Version guard
