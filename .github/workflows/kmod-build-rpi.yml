@@ -1,4 +1,4 @@
-name: RPi kmod build
+name: Kmod build RPi
 
 # Cross-compiles an RPi camera driver module and its device tree overlay
 # against raspberrypi/linux, one job per kernel branch. rpi-6.12.y is the
