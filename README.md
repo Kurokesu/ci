@@ -9,7 +9,7 @@ Shared CI for Kurokesu repos: reusable GitHub Actions workflows, canonical relea
 | Workflow | Purpose | Called from |
 | --- | --- | --- |
 | `kernel-code-style.yml` | clang-format plus kernel checkpatch, profile per `platform` input | driver repo `main` shim |
-| `rpi-kmod-build.yml` | cross-compile an RPi driver module and its overlay against `raspberrypi/linux` | driver repo `main` shim |
+| `kmod-build-rpi.yml` | cross-compile an RPi driver module and its overlay against `raspberrypi/linux` | driver repo `main` shim |
 | `dkms-version-guard.yml` | fail a PR that changes packaged content without moving `PACKAGE_VERSION` | driver repo `main` shim |
 | `markdown-lint.yml` | markdownlint over every Markdown file against shared `.markdownlint.jsonc` | any repo `main` shim |
 | `dkms-build.yml` | DKMS source package plus arch:all `.deb` in a clean container, callers pass nothing repo-specific | packaging branch `ci.yml` shim |
@@ -58,7 +58,7 @@ permissions:
   contents: read
 jobs:
   kmod:
-    uses: Kurokesu/ci/.github/workflows/rpi-kmod-build.yml@main
+    uses: Kurokesu/ci/.github/workflows/kmod-build-rpi.yml@main
 ```
 
 ## Version guard
