@@ -2,10 +2,15 @@ name: Kmod build RPi
 
 # Cross-compiles an RPi camera driver module and its device tree overlay
 # against raspberrypi/linux, one job per kernel branch. rpi-6.12.y is the
-# target kernel. latest is advisory and reports upstream churn early.
+# default target kernel. latest is advisory and reports upstream churn early.
 
 on:
   workflow_call:
+    inputs:
+      kernel-branches:
+        description: JSON list of raspberrypi/linux branches to build against
+        type: string
+        default: '["rpi-6.12.y", "latest"]'
 
 permissions:
   contents: read
@@ -18,13 +23,10 @@ jobs:
       matrix:
         # "latest" resolves to an empty ref, which checks out the default
         # branch of raspberrypi/linux (whatever the newest kernel is).
-        kernel_branch: [rpi-6.12.y, latest]
-        include:
-          - kernel_branch: latest
-            allow_failure: true
+        kernel_branch: ${{ fromJSON(inputs.kernel-branches) }}
 
     name: "${{ matrix.kernel_branch }}"
-    continue-on-error: ${{ matrix.allow_failure || false }}
+    continue-on-error: ${{ matrix.kernel_branch == 'latest' }}
 
     env:
       KERNEL_DEFCONFIG: bcm2712_defconfig
